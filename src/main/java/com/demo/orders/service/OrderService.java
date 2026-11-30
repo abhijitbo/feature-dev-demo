@@ -97,9 +97,14 @@ public class OrderService {
      *
      * @param orderId the order id
      * @return the order
-     * @throws OrderNotFoundException if no order exists with that id
+     * @throws IllegalArgumentException if {@code orderId} is null
+     * @throws OrderNotFoundException   if no order exists with that id
      */
     public Order getOrder(String orderId) {
+        // ATA-21: the repository may reject a null key with a NullPointerException, so validate here like checkout/cancelOrder.
+        if (orderId == null) {
+            throw new IllegalArgumentException("orderId must not be null");
+        }
         return orderRepository.findById(orderId)
                 .orElseThrow(() -> new OrderNotFoundException(orderId));
     }
