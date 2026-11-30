@@ -212,6 +212,23 @@ class OrderServiceTest {
         assertThrows(OrderNotFoundException.class, () -> orderService.getOrder("ORD-404"));
     }
 
+    // ATA-21: getOrder(null) must fail with IllegalArgumentException, not a NullPointerException from the repository.
+
+    @Test
+    void getOrder_whenOrderIdIsNull_throwsIllegalArgumentException() {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> orderService.getOrder(null));
+
+        assertEquals("orderId must not be null", e.getMessage());
+        verifyNoInteractions(orderRepository);
+    }
+
+    @Test
+    void getOrder_whenOrderIdIsEmpty_throwsOrderNotFoundException() {
+        when(orderRepository.findById("")).thenReturn(Optional.empty());
+
+        assertThrows(OrderNotFoundException.class, () -> orderService.getOrder(""));
+    }
+
     @Test
     void calculateSubtotal_whenMultipleItems_returnsSumOfLineTotals() {
         Order order = orderWith(
