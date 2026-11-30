@@ -19,7 +19,7 @@
 <thead><tr><th>File</th><th>Location</th><th>Before (Defective)</th><th>After (Fixed)</th><th>Reason</th></tr></thead>
 <tbody><tr><td class="font-monospace">src/main/java/com/demo/orders/service/OrderService.java</td><td class="font-monospace">getOrder:102</td><td class="font-monospace">return orderRepository.findById(orderId)...</td><td class="font-monospace">null guard throwing IllegalArgumentException, then findById</td><td class="font-monospace">A null id no longer reaches the repository, where it caused a NullPointerException.</td></tr></tbody></table></div>
 <h2 class="h5 mt-4">Test Results</h2>
-<p>Total 3 · Passed 3 · Failed 0 · SAST: Not run - sonar.space not configured</p>
+<p>Tests added or checked for this fix: 3 · Passed 3 · Failed 0 · Full suite: 58 run, 0 failed · SAST: Not run - sonar.space not configured</p>
 <div class="table-responsive"><table class="table table-sm table-bordered bg-white">
 <thead><tr><th>Test Class</th><th>Test Method</th><th>Type</th><th>Result</th></tr></thead>
 <tbody><tr><td>OrderServiceTest</td><td class="font-monospace">getOrder_whenOrderIdIsNull_throwsIllegalArgumentException</td><td>Regression</td><td><span class="badge bg-success">Pass</span></td></tr><tr><td>OrderServiceTest</td><td class="font-monospace">getOrder_whenOrderExists_returnsOrder</td><td>Happy Path</td><td><span class="badge bg-success">Pass</span></td></tr><tr><td>OrderServiceTest</td><td class="font-monospace">getOrder_whenOrderIdIsEmpty_throwsOrderNotFoundException</td><td>Edge Case</td><td><span class="badge bg-success">Pass</span></td></tr></tbody></table></div>
