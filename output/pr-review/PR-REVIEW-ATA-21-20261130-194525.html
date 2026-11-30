@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PR Review Report — ATA-21</title>
+<style>
+  :root { --fg:#1f2328; --muted:#59636e; --bg:#ffffff; --line:#d1d9e0; --panel:#f6f8fa;
+          --red:#b42318; --orange:#c4320a; --amber:#b54708; --grey:#475467; --green:#067647; --teal:#0e7090; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fg:#e6edf3; --muted:#9198a1; --bg:#0d1117; --line:#30363d; --panel:#161b22; }
+  }
+  body { margin:0; background:var(--bg); color:var(--fg);
+         font:15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width:1100px; margin:0 auto; padding:24px 16px 48px; }
+  h1 { font-size:1.6rem; margin:0 0 8px; } h2 { margin-top:2rem; border-bottom:1px solid var(--line); padding-bottom:4px; }
+  code { background:var(--panel); padding:1px 4px; border-radius:4px; font-size:.9em; }
+  pre { background:var(--panel); padding:12px; overflow-x:auto; border-radius:6px; }
+  .table-wrap { overflow-x:auto; } table { border-collapse:collapse; width:100%; margin:8px 0; }
+  th, td { border:1px solid var(--line); padding:6px 8px; text-align:left; vertical-align:top; }
+  th { background:var(--panel); }
+  td.pass { color:var(--green); font-weight:600; } td.fail { color:var(--red); font-weight:600; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:999px; color:#fff; font-size:.8rem; font-weight:600; }
+  .sev-blocking { background:var(--red); } .sev-high { background:var(--orange); }
+  .sev-medium { background:var(--amber); } .sev-low { background:var(--grey); }
+  .verdict { display:inline-block; padding:6px 14px; border-radius:6px; color:#fff; font-weight:700; margin:8px 0 16px; }
+  .v-block { background:var(--red); } .v-changes { background:var(--orange); }
+  .v-suggest { background:var(--amber); } .v-approved { background:var(--green); } .v-unknown { background:var(--grey); }
+  .positive { border-left:4px solid var(--teal); background:var(--panel); padding:4px 16px; border-radius:4px; }
+  hr { border:0; border-top:1px solid var(--line); margin:24px 0; }
+</style>
+</head>
+<body>
+<main>
+<div class="verdict v-suggest">Verdict: APPROVED WITH SUGGESTIONS</div>
+<h1>PR Review Report — ATA-21</h1>
+<p><strong>Review Date:</strong> 2026-11-30 <strong>Reviewer:</strong> Claude Sonnet 5.5 (AI PR Review Agent) <strong>Languages:</strong> Java (Maven, pom.xml at repository root); reports are Markdown, HTML and XML</p>
+<h2>Summary</h2>
+<div class="table-wrap"><table>
+<tr><th>Field</th><th>Value</th></tr>
+<tr><td><strong>Provider</strong></td><td>GitHub (github.com, abhijitbo/feature-dev-demo)</td></tr>
+<tr><td><strong>PR/MR Title</strong></td><td>fix(ATA-21): OrderService.getOrdernull throws NullPointerException instead of IllegalArgumentException</td></tr>
+<tr><td><strong>Author</strong></td><td>abhijitbo</td></tr>
+<tr><td><strong>Branch</strong></td><td>feature/ATA-21-orderservice-getorder-null-throws → main</td></tr>
+<tr><td><strong>Head Commit</strong></td><td>a2a0135</td></tr>
+<tr><td><strong>Files Changed</strong></td><td>8</td></tr>
+<tr><td><strong>Additions</strong></td><td>+455</td></tr>
+<tr><td><strong>Deletions</strong></td><td>-1</td></tr>
+<tr><td><strong>Jira Story</strong></td><td>ATA-21 — https://jira-team-1321.atlassian.net/browse/ATA-21</td></tr>
+<tr><td><strong>PR/MR URL</strong></td><td>https://github.com/abhijitbo/feature-dev-demo/pull/4</td></tr>
+<tr><td><strong>Confluence Context</strong></td><td>None (3 searches in space AgenttestC found no pages)</td></tr>
+<tr><td><strong>SAST</strong></td><td>not configured</td></tr>
+<tr><td><strong>Project Context</strong></td><td>skipped</td></tr>
+</table></div>
+<h2>Jira Story Context</h2>
+<ul>
+<li><strong>Summary:</strong> OrderService.getOrder(null) throws NullPointerException instead of IllegalArgumentException</li>
+<li><strong>Expected Behaviour:</strong> getOrder(null) throws IllegalArgumentException with the message "orderId must not be null", as checkout and cancelOrder already do for a null orderId</li>
+<li><strong>Acceptance Criteria:</strong> 4 ACs (source: description, section "Acceptance criteria")</li>
+</ul>
+<h2>AC Alignment Matrix</h2>
+<div class="table-wrap"><table>
+<tr><th>AC</th><th>Criterion</th><th>Status</th><th>Notes</th></tr>
+<tr><td>AC-01</td><td>getOrder(null) throws IllegalArgumentException with message "orderId must not be null"</td><td class="pass">✅ Implemented</td><td>OrderService.java:105-107; asserted by OrderServiceTest.java:216-222</td></tr>
+<tr><td>AC-02</td><td>getOrder with an unknown id still throws OrderNotFoundException</td><td class="pass">✅ Implemented</td><td>Unchanged path OrderService.java:108-109; existing test getOrder_whenOrderMissing_throwsOrderNotFoundException and the new empty-id test</td></tr>
+<tr><td>AC-03</td><td>getOrder with an existing id still returns the order</td><td class="pass">✅ Implemented</td><td>Unchanged path; existing test getOrder_whenOrderExists_returnsOrder</td></tr>
+<tr><td>AC-04</td><td>Existing tests continue to pass</td><td class="pass">✅ Implemented</td><td>Committed surefire XML shows OrderServiceTest tests=35 failures=0 errors=0. This review does not re-run tests</td></tr>
+</table></div>
+<h2>Files Changed</h2>
+<ol>
+<li>src/main/java/com/demo/orders/service/OrderService.java</li>
+<li>src/test/java/com/demo/orders/service/OrderServiceTest.java</li>
+<li>reports/code_change_reports/code-change-ATA-21-20261130-192631.html</li>
+<li>reports/code_change_reports/code-change-ATA-21-20261130-192631.md</li>
+<li>reports/unit_test_reports/ATA-21/TEST-com.demo.orders.discount.TieredDiscountPolicyTest.xml</li>
+<li>reports/unit_test_reports/ATA-21/TEST-com.demo.orders.model.OrderTest.xml</li>
+<li>reports/unit_test_reports/ATA-21/TEST-com.demo.orders.service.OrderServiceTest.xml</li>
+<li>reports/unit_test_reports/ATA-21/test-summary-ATA-21-20261130-192631.md</li>
+</ol>
+<p>All files were reviewed in full. The diff is 456 changed lines, under the 500-line triage limit.</p>
+<h2>Findings</h2>
+<div class="table-wrap"><table>
+<tr><th>Severity</th><th>File:Line</th><th>Dimension</th><th>Issue</th><th>Recommendation</th></tr>
+<tr><td><span class="badge sev-low">Low</span></td><td>reports/code_change_reports/code-change-ATA-21-20261130-192631.md</td><td>Architecture</td><td>The PR carries 6 generated report files (about 447 of the 455 added lines) that the story does not need; the fix itself is 7 lines of source and 17 lines of test. This matches the DEMO-95 and DEMO-96 convention but makes the diff harder to review</td><td>Agree whether generated reports belong in the PR, or put them in a separate commit or PR</td></tr>
+<tr><td><span class="badge sev-low">Low</span></td><td>reports/code_change_reports/code-change-ATA-21-20261130-192631.md:47</td><td>Documentation</td><td>"Total Tests | 3" counts only the three tests chosen for getOrder, while the suite that ran has 58 tests; a reader can take it as the whole run</td><td>Label it "Tests added or checked for this fix: 3" and add a row for the suite total (58, 0 failed)</td></tr>
+<tr><td><span class="badge sev-low">Low</span></td><td>reports/code_change_reports/code-change-ATA-21-20261130-192631.md:57</td><td>Documentation</td><td>PR title reads "OrderService.getOrdernull throws...": the title generator dropped the parentheses from "getOrder(null)"</td><td>Edit the PR title on GitHub to "fix(ATA-21): OrderService.getOrder(null) throws NullPointerException instead of IllegalArgumentException"</td></tr>
+<tr><td><span class="badge sev-low">Low</span></td><td>reports/unit_test_reports/ATA-21/TEST-com.demo.orders.service.OrderServiceTest.xml:38</td><td>Security</td><td>Committed surefire XML (all three files) records the developer's local environment: user.name, user.home, absolute E:\ and C:\Users paths and the JDK location. The same already exists in the DEMO-95 and DEMO-96 reports, so this follows precedent, but it publishes workstation details to a public repo</td><td>Keep only test-summary markdown in the repo, or strip the properties block from the XML before committing</td></tr>
+<tr><td><span class="badge sev-low">Low</span></td><td>src/main/java/com/demo/orders/repository/InMemoryOrderRepository.java:23</td><td>Resilience</td><td>findById(null) still throws NullPointerException from ConcurrentHashMap.get(null); the fix guards only the OrderService entry point, so any other caller of the repository still sees the original failure. Within the story's stated scope, so optional</td><td>Optionally add Objects.requireNonNull(orderId, "orderId must not be null") or document the non-null contract on OrderRepository.findById</td></tr>
+</table></div>
+<h2>Positive Patterns</h2>
+<div class="positive">
+<ol>
+<li>The guard sits at the top of getOrder before any repository call and reuses the exact message and exception type of checkout and cancelOrder (OrderService.java:105-107), so the three methods now behave the same on a null id.</li>
+<li>The regression test asserts both the exception type and the exact message, and uses verifyNoInteractions to prove the repository is never reached (OrderServiceTest.java:216-222). It would fail on the old code, where a NullPointerException escaped.</li>
+<li>The Javadoc was updated to document the new <code>@throws IllegalArgumentException</code> (OrderService.java:100), and the fix is minimal: no signature change and no unrelated edits to production code.</li>
+</ol>
+</div>
+<h2>PR Checklist</h2>
+<div class="table-wrap"><table>
+<tr><th>Check</th><th>Status</th></tr>
+<tr><td>Fix / feature correctly addresses Jira story</td><td class="pass">✅</td></tr>
+<tr><td>All Acceptance Criteria implemented</td><td class="pass">✅</td></tr>
+<tr><td>Unit tests added — happy + regression + edge</td><td class="pass">✅</td></tr>
+<tr><td>Regression test explicitly proves bug is gone (for defects)</td><td class="pass">✅</td></tr>
+<tr><td>No security concerns found</td><td class="fail">❌</td></tr>
+<tr><td>No null safety risks</td><td class="pass">✅</td></tr>
+<tr><td>External calls have timeouts</td><td>N/A</td></tr>
+<tr><td>Doc comments (Javadoc) on new public methods</td><td class="pass">✅</td></tr>
+<tr><td>No unrelated changes included</td><td class="fail">❌</td></tr>
+<tr><td>PR/MR description references Jira story</td><td class="pass">✅</td></tr>
+</table></div>
+<h2>Verdict</h2>
+<div class="table-wrap"><table>
+<tr><th>Severity</th><th>Count</th></tr>
+<tr><td><span class="badge sev-blocking">Blocking</span></td><td>0</td></tr>
+<tr><td><span class="badge sev-high">High</span></td><td>0</td></tr>
+<tr><td><span class="badge sev-medium">Medium</span></td><td>0</td></tr>
+<tr><td><span class="badge sev-low">Low</span></td><td>5</td></tr>
+<tr><td><strong>Total</strong></td><td>5</td></tr>
+</table></div>
+<p><strong>Decision:</strong> ⚠️ APPROVED WITH SUGGESTIONS</p>
+<p><strong>Rule Applied:</strong> V3 — only Medium/Low findings (0 Medium, 5 Low)</p>
+<p><strong>Summary:</strong> The change fixes the reported defect correctly and minimally, all four acceptance criteria are met, and the new tests prove the fix. The five Low findings concern what ships alongside the fix (generated reports, workstation paths in the surefire XML, a garbled PR title, a misleading test count) and one optional hardening of the repository. Safe to merge once the PR title is corrected; the rest are optional.</p>
+<p><strong>Blocking Issues:</strong> None</p>
+<p><em>Generated by Claude Sonnet 5.5 — AI PR Review Agent</em></p>
+</main>
+</body>
+</html>
