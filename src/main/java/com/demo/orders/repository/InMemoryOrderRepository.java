@@ -14,9 +14,16 @@ public class InMemoryOrderRepository implements OrderRepository {
     private final Map<String, Order> orders = new ConcurrentHashMap<>();
 
     @Override
-    public Order save(Order order) {
-        orders.put(order.id(), order);
-        return order;
+    public boolean insert(Order order) {
+        return orders.putIfAbsent(order.id(), order) == null;
+    }
+
+    @Override
+    public boolean replace(Order expected, Order updated) {
+        if (!expected.id().equals(updated.id())) {
+            throw new IllegalArgumentException("expected and updated must have the same id");
+        }
+        return orders.replace(expected.id(), expected, updated);
     }
 
     @Override
