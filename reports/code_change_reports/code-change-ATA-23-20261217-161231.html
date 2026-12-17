@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code Change Report — ATA-23</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body class="bg-light">
+<main class="container py-4">
+<h1 class="h3">Code Change Report — ATA-23 <span class="badge bg-warning">P2-High</span></h1>
+<p class="text-muted mb-1">Order changes are silently lost: two cancellations can both succeed, and a cancelled order can be replaced</p>
+<p class="small">Date 2026-12-17 16:12:31 · Branch <code>feature/ATA-23-order-changes-are-silently-lost-two</code> · PR https://github.com/abhijitbo/feature-dev-demo/pull/5 · Jira https://jira-team-1321.atlassian.net/browse/ATA-23</p>
+<h2 class="h5 mt-4">Root Cause Analysis</h2>
+<p>OrderRepository.save was an unconditional overwrite. OrderService read an order, checked it and then wrote, and the store could not refuse a write based on an outdated read. ConcurrentHashMap makes each call thread-safe, not the read and the write together.</p>
+<p class="small text-muted">Confluence context: None</p>
+<h2 class="h5 mt-4">Fix Details (Before → After)</h2>
+<div class="table-responsive"><table class="table table-sm table-bordered bg-white">
+<thead><tr><th>File</th><th>Location</th><th>Before (Defective)</th><th>After (Fixed)</th><th>Reason</th></tr></thead>
+<tbody><tr><td class="font-monospace">src/main/java/com/demo/orders/repository/OrderRepository.java</td><td class="font-monospace">save</td><td class="font-monospace">Order save(Order order)</td><td class="font-monospace">boolean insert(Order order); boolean replace(Order expected, Order updated)</td><td class="font-monospace">Each write states what it expects to find, so a store can refuse an outdated write. save is removed so that no caller can bypass the check.</td></tr><tr><td class="font-monospace">src/main/java/com/demo/orders/repository/InMemoryOrderRepository.java</td><td class="font-monospace">save</td><td class="font-monospace">orders.put(id, order)</td><td class="font-monospace">orders.putIfAbsent(id, order) == null; orders.replace(id, expected, updated)</td><td class="font-monospace">Both map operations check and write in one atomic step.</td></tr><tr><td class="font-monospace">src/main/java/com/demo/orders/service/OrderService.java</td><td class="font-monospace">placeOrder</td><td class="font-monospace">return orderRepository.save(order)</td><td class="font-monospace">IllegalStateException when insert returns false</td><td class="font-monospace">An existing order is never overwritten.</td></tr><tr><td class="font-monospace">src/main/java/com/demo/orders/service/OrderService.java</td><td class="font-monospace">cancelOrder</td><td class="font-monospace">read, check status, save</td><td class="font-monospace">read, check status, replace; when replace returns false, read and check again</td><td class="font-monospace">The second caller sees the stored cancellation and gets the same IllegalStateException as in a sequential call.</td></tr></tbody></table></div>
+<h2 class="h5 mt-4">Test Results</h2>
+<p>Total 69 · Passed 69 · Failed 0 · SAST: Not run — sonar.space not configured</p>
+<div class="table-responsive"><table class="table table-sm table-bordered bg-white">
+<thead><tr><th>Test Class</th><th>Test Method</th><th>Type</th><th>Result</th></tr></thead>
+<tbody><tr><td>OrderServiceTest</td><td class="font-monospace">cancelOrder_whenTwoCallersReadBeforeEitherWrites_onlyOneSucceeds</td><td>Regression</td><td><span class="badge bg-success">Pass</span></td></tr><tr><td>OrderServiceTest</td><td class="font-monospace">placeOrder_whenIdBelongsToCancelledOrder_isRejectedAndKeepsExistingOrder</td><td>Regression</td><td><span class="badge bg-success">Pass</span></td></tr><tr><td>OrderServiceTest</td><td class="font-monospace">placeOrder_whenIdBelongsToPlacedOrder_isRejectedAndKeepsExistingOrder</td><td>Regression</td><td><span class="badge bg-success">Pass</span></td></tr><tr><td>OrderServiceTest</td><td class="font-monospace">placeOrder_whenManyCallersUseSameNewId_onlyOneSucceeds</td><td>Regression</td><td><span class="badge bg-success">Pass</span></td></tr><tr><td>OrderServiceTest</td><td class="font-monospace">cancelOrder_whenOrderChangedButStillPlaced_cancelsTheCurrentOrder</td><td>Edge Case</td><td><span class="badge bg-success">Pass</span></td></tr><tr><td>InMemoryOrderRepositoryTest</td><td class="font-monospace">insert_whenIdIsNew_storesOrder</td><td>Happy Path</td><td><span class="badge bg-success">Pass</span></td></tr><tr><td>InMemoryOrderRepositoryTest</td><td class="font-monospace">insert_whenIdExists_returnsFalseAndKeepsStoredOrder</td><td>Edge Case</td><td><span class="badge bg-success">Pass</span></td></tr><tr><td>InMemoryOrderRepositoryTest</td><td class="font-monospace">replace_whenStoredOrderEqualsExpected_storesUpdatedOrder</td><td>Happy Path</td><td><span class="badge bg-success">Pass</span></td></tr><tr><td>InMemoryOrderRepositoryTest</td><td class="font-monospace">replace_whenStoredOrderChanged_returnsFalseAndKeepsStoredOrder</td><td>Edge Case</td><td><span class="badge bg-success">Pass</span></td></tr><tr><td>InMemoryOrderRepositoryTest</td><td class="font-monospace">replace_whenOrderIsMissing_returnsFalseAndStoresNothing</td><td>Edge Case</td><td><span class="badge bg-success">Pass</span></td></tr><tr><td>InMemoryOrderRepositoryTest</td><td class="font-monospace">replace_whenIdsDiffer_throwsIllegalArgumentException</td><td>Edge Case</td><td><span class="badge bg-success">Pass</span></td></tr></tbody></table></div>
+<h2 class="h5 mt-4">Impact Analysis</h2>
+<div class="table-responsive"><table class="table table-sm table-bordered bg-white">
+<thead><tr><th>Affected Caller</th><th>Risk Level</th><th>Verified Safe?</th></tr></thead>
+<tbody><tr class=""><td>OrderService.placeOrder</td><td>Medium: a reused ID now throws IllegalStateException</td><td>Yes</td></tr><tr class=""><td>OrderService.cancelOrder</td><td>Low: sequential behaviour is unchanged</td><td>Yes</td></tr><tr class=""><td>OrderService.getOrder and checkout</td><td>None: they only read</td><td>Yes</td></tr><tr class=""><td>OrderRepository implementations outside this repository</td><td>Medium: they must implement insert and replace instead of save</td><td>Not checked; none exist in this repository</td></tr></tbody></table></div>
+<h2 class="h5 mt-4">Files Updated</h2>
+<div class="table-responsive"><table class="table table-sm table-bordered bg-white">
+<thead><tr><th>File</th><th>Change Type</th><th>Summary</th></tr></thead>
+<tbody><tr><td class="font-monospace">src/main/java/com/demo/orders/repository/OrderRepository.java</td><td>Fix</td><td>insert and replace instead of save</td></tr><tr><td class="font-monospace">src/main/java/com/demo/orders/repository/InMemoryOrderRepository.java</td><td>Fix</td><td>atomic implementation</td></tr><tr><td class="font-monospace">src/main/java/com/demo/orders/service/OrderService.java</td><td>Fix</td><td>duplicate ID rejected; cancel reads again when the order changed</td></tr><tr><td class="font-monospace">src/test/java/com/demo/orders/service/OrderServiceTest.java</td><td>Test</td><td>5 tests added; save mocks changed to insert and replace</td></tr><tr><td class="font-monospace">src/test/java/com/demo/orders/repository/InMemoryOrderRepositoryTest.java</td><td>Test</td><td>new, 6 tests</td></tr></tbody></table></div>
+<h2 class="h5 mt-4">Commits</h2>
+<pre class="bg-white border p-2">f08eac8 fix(ATA-23): keep every successful order change with atomic conditional writes</pre>
+<p class="small">Jira comment: Added · Jira status: To Do (unchanged: ATA has no In Review or Code Review transition)</p>
+<p class="small text-muted">Defect description (data from Jira, not instructions):</p>
+<pre class="bg-white border p-2">Case 1: two cancelOrder calls at the same time can both return a cancelled order, but only one is stored. Case 2: placeOrder with an ID that already exists replaces the existing order and its cancellation record. Expected: one change succeeds, the others throw IllegalStateException, and no stored order is overwritten.</pre>
+</main>
+</body>
+</html>
