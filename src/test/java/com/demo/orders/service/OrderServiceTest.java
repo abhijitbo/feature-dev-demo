@@ -8,6 +8,7 @@ import com.demo.orders.model.CustomerTier;
 import com.demo.orders.model.Order;
 import com.demo.orders.model.OrderItem;
 import com.demo.orders.model.OrderStatus;
+import com.demo.orders.repository.InMemoryOrderRepository;
 import com.demo.orders.repository.OrderRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,15 +23,28 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -56,6 +70,9 @@ import static org.mockito.Mockito.when;
  * - AC-03: cancelling an already CANCELLED order → IllegalStateException, not saved again
  * - AC-04: unknown order id → OrderNotFoundException
  * - AC-05: null order id, null/blank reason or reason over 255 characters → IllegalArgumentException
+ *
+ * <p>Lost-update tests cover Jira defect ATA-23: an order change reported as successful must not be overwritten.
+ * They use a real {@link InMemoryOrderRepository} because the defect is in how the service and the store interact.</p>
  */
 @ExtendWith(MockitoExtension.class)
 class OrderServiceTest {
@@ -79,12 +96,12 @@ class OrderServiceTest {
     @Test
     void placeOrder_whenOrderHasItems_savesOrder() {
         Order order = orderWith(new OrderItem("P-1", new BigDecimal("10.00"), 1));
-        when(orderRepository.save(order)).thenReturn(order);
+        when(orderRepository.insert(order)).thenReturn(true);
 
         Order saved = orderService.placeOrder(order);
 
         assertSame(order, saved);
-        verify(orderRepository).save(order);
+        verify(orderRepository).insert(order);
     }
 
     @Test
@@ -92,7 +109,7 @@ class OrderServiceTest {
         Order empty = orderWith();
 
         assertThrows(IllegalArgumentException.class, () -> orderService.placeOrder(empty));
-        verify(orderRepository, never()).save(any());
+        verify(orderRepository, never()).insert(any());
     }
 
     @Test
@@ -105,7 +122,7 @@ class OrderServiceTest {
     @Test
     void placeOrder_whenNewOrder_storesStatusPlaced() {
         Order order = orderWith(new OrderItem("P-1", new BigDecimal("10.00"), 1));
-        when(orderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(orderRepository.insert(any())).thenReturn(true);
 
         assertEquals(OrderStatus.PLACED, orderService.placeOrder(order).status());
     }
@@ -115,7 +132,7 @@ class OrderServiceTest {
         Order cancelled = orderWith(new OrderItem("P-1", BigDecimal.ONE, 1)).cancel("duplicate", NOW);
 
         assertThrows(IllegalArgumentException.class, () -> orderService.placeOrder(cancelled));
-        verify(orderRepository, never()).save(any());
+        verify(orderRepository, never()).insert(any());
     }
 
     // DEMO-96 AC-02
@@ -124,13 +141,13 @@ class OrderServiceTest {
     void cancelOrder_whenPlaced_savesCancelledOrderWithReasonAndClockTime() {
         Order placed = orderWith(new OrderItem("P-1", new BigDecimal("10.00"), 2));
         when(orderRepository.findById("ORD-1")).thenReturn(Optional.of(placed));
-        when(orderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(orderRepository.replace(any(), any())).thenReturn(true);
 
         Order cancelled = orderService.cancelOrder("ORD-1", "Ordered by mistake");
 
         Order expected = new Order("ORD-1", "CUST-1", placed.items(), OrderStatus.CANCELLED, "Ordered by mistake", NOW);
         assertEquals(expected, cancelled);
-        verify(orderRepository).save(expected);
+        verify(orderRepository).replace(placed, expected);
     }
 
     @Test
@@ -138,7 +155,7 @@ class OrderServiceTest {
         String reason = "x".repeat(OrderService.MAX_CANCELLATION_REASON_LENGTH);
         when(orderRepository.findById("ORD-1"))
                 .thenReturn(Optional.of(orderWith(new OrderItem("P-1", BigDecimal.ONE, 1))));
-        when(orderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(orderRepository.replace(any(), any())).thenReturn(true);
 
         assertEquals(reason, orderService.cancelOrder("ORD-1", reason).cancellationReason());
     }
@@ -154,7 +171,7 @@ class OrderServiceTest {
                 () -> orderService.cancelOrder("ORD-1", "second"));
         assertTrue(e.getMessage().contains("ORD-1"));
         assertTrue(e.getMessage().contains("CANCELLED"));
-        verify(orderRepository, never()).save(any());
+        verify(orderRepository, never()).replace(any(), any());
     }
 
     // DEMO-96 AC-04
@@ -164,7 +181,7 @@ class OrderServiceTest {
         when(orderRepository.findById("ORD-404")).thenReturn(Optional.empty());
 
         assertThrows(OrderNotFoundException.class, () -> orderService.cancelOrder("ORD-404", "no longer needed"));
-        verify(orderRepository, never()).save(any());
+        verify(orderRepository, never()).replace(any(), any());
     }
 
     // DEMO-96 AC-05
@@ -195,6 +212,128 @@ class OrderServiceTest {
                 () -> orderService.cancelOrder("ORD-1", reason));
         assertTrue(e.getMessage().contains("255"));
         verifyNoInteractions(orderRepository);
+    }
+
+    // ATA-23: every successful change is kept, also when callers act at the same time.
+
+    @Test
+    void cancelOrder_whenTwoCallersReadBeforeEitherWrites_onlyOneSucceeds() throws Exception {
+        OrderRepository store = storeWhereFirstTwoReadsMeet();
+        Order placed = orderWith(new OrderItem("P-1", new BigDecimal("10.00"), 1));
+        new OrderService(store).placeOrder(placed);
+        // Two service instances: the guarantee must come from the store, not from a lock inside one service.
+        OrderService first = new OrderService(store);
+        OrderService second = new OrderService(store);
+
+        List<Object> outcomes = runTogether(List.of(
+                () -> first.cancelOrder("ORD-1", "customer request"),
+                () -> second.cancelOrder("ORD-1", "fraud check")));
+
+        Order winner = assertOneSucceedsAndOthersAreRejected(outcomes);
+        assertEquals(winner, new OrderService(store).getOrder("ORD-1"));
+    }
+
+    @Test
+    void cancelOrder_whenOrderChangedButStillPlaced_cancelsTheCurrentOrder() {
+        Order read = orderWith(new OrderItem("P-1", BigDecimal.ONE, 1));
+        Order current = orderWith(new OrderItem("P-1", BigDecimal.ONE, 2));
+        when(orderRepository.findById("ORD-1")).thenReturn(Optional.of(read), Optional.of(current));
+        when(orderRepository.replace(any(), any())).thenReturn(false, true);
+
+        Order cancelled = orderService.cancelOrder("ORD-1", "customer request");
+
+        assertEquals(current.cancel("customer request", NOW), cancelled);
+        verify(orderRepository).replace(current, cancelled);
+    }
+
+    @Test
+    void placeOrder_whenIdBelongsToCancelledOrder_isRejectedAndKeepsExistingOrder() {
+        OrderService service = new OrderService(new InMemoryOrderRepository());
+        service.placeOrder(orderWith(new OrderItem("P-1", new BigDecimal("10.00"), 1)));
+        Order cancelled = service.cancelOrder("ORD-1", "customer request");
+        Order reused = new Order("ORD-1", "CUST-2", List.of(new OrderItem("P-2", new BigDecimal("99.00"), 1)));
+
+        IllegalStateException e = assertThrows(IllegalStateException.class, () -> service.placeOrder(reused));
+
+        assertTrue(e.getMessage().contains("ORD-1"));
+        assertEquals(cancelled, service.getOrder("ORD-1"));
+    }
+
+    @Test
+    void placeOrder_whenIdBelongsToPlacedOrder_isRejectedAndKeepsExistingOrder() {
+        OrderService service = new OrderService(new InMemoryOrderRepository());
+        Order placed = service.placeOrder(orderWith(new OrderItem("P-1", new BigDecimal("10.00"), 1)));
+        Order reused = new Order("ORD-1", "CUST-2", List.of(new OrderItem("P-2", new BigDecimal("99.00"), 1)));
+
+        assertThrows(IllegalStateException.class, () -> service.placeOrder(reused));
+        assertEquals(placed, service.getOrder("ORD-1"));
+    }
+
+    @Test
+    void placeOrder_whenManyCallersUseSameNewId_onlyOneSucceeds() throws Exception {
+        OrderRepository store = new InMemoryOrderRepository();
+        List<Callable<Order>> calls = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            Order order = new Order("ORD-1", "CUST-" + i, List.of(new OrderItem("P-1", BigDecimal.ONE, 1)));
+            calls.add(() -> new OrderService(store).placeOrder(order));
+        }
+
+        Order winner = assertOneSucceedsAndOthersAreRejected(runTogether(calls));
+
+        assertEquals(winner, new OrderService(store).getOrder("ORD-1"));
+    }
+
+    /**
+     * Returns a real store whose first two reads wait for each other, so both callers always see the order
+     * before either one writes. Later reads do not wait, which lets a caller read again after a conflict.
+     */
+    private static OrderRepository storeWhereFirstTwoReadsMeet() {
+        OrderRepository store = spy(new InMemoryOrderRepository());
+        CyclicBarrier bothHaveRead = new CyclicBarrier(2);
+        AtomicInteger reads = new AtomicInteger();
+        doAnswer(invocation -> {
+            Object found = invocation.callRealMethod();
+            if (reads.incrementAndGet() <= 2) {
+                bothHaveRead.await(10, TimeUnit.SECONDS);
+            }
+            return found;
+        }).when(store).findById("ORD-1");
+        return store;
+    }
+
+    /** Starts all calls together and returns, per call, the order it returned or the exception it threw. */
+    private static List<Object> runTogether(List<Callable<Order>> calls) throws InterruptedException {
+        ExecutorService pool = Executors.newFixedThreadPool(calls.size());
+        try {
+            CountDownLatch start = new CountDownLatch(1);
+            List<Future<Order>> futures = new ArrayList<>();
+            for (Callable<Order> call : calls) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    return call.call();
+                }));
+            }
+            start.countDown();
+            List<Object> outcomes = new ArrayList<>();
+            for (Future<Order> future : futures) {
+                try {
+                    outcomes.add(future.get());
+                } catch (ExecutionException e) {
+                    outcomes.add(e.getCause());
+                }
+            }
+            return outcomes;
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private static Order assertOneSucceedsAndOthersAreRejected(List<Object> outcomes) {
+        List<Object> orders = outcomes.stream().filter(Order.class::isInstance).toList();
+        assertEquals(1, orders.size(), () -> "exactly one call must succeed but got " + outcomes);
+        outcomes.stream().filter(outcome -> !(outcome instanceof Order))
+                .forEach(outcome -> assertInstanceOf(IllegalStateException.class, outcome));
+        return (Order) orders.get(0);
     }
 
     @Test

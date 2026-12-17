@@ -77,6 +77,7 @@ public class OrderService {
      * @param order the order to place; must have status {@link OrderStatus#PLACED}
      * @return the stored order
      * @throws IllegalArgumentException if the order is null, has no items, or is not {@code PLACED}
+     * @throws IllegalStateException    if an order with the same id already exists, whatever its status
      */
     public Order placeOrder(Order order) {
         if (order == null) {
@@ -89,7 +90,11 @@ public class OrderService {
             throw new IllegalArgumentException("order to place must have status PLACED but was " + order.status());
         }
         LOG.info(() -> "Placing order " + order.id() + " for customer " + order.customerId());
-        return orderRepository.save(order);
+        if (!orderRepository.insert(order)) {
+            throw new IllegalStateException(
+                    "order " + order.id() + " cannot be placed because an order with this id already exists");
+        }
+        return order;
     }
 
     /**
@@ -186,13 +191,19 @@ public class OrderService {
             throw new IllegalArgumentException("cancellation reason must be at most "
                     + MAX_CANCELLATION_REASON_LENGTH + " characters but was " + reason.length());
         }
-        Order order = getOrder(orderId);
-        if (order.status() != OrderStatus.PLACED) {
-            throw new IllegalStateException(
-                    "order " + orderId + " cannot be cancelled because its status is " + order.status());
-        }
+        // ATA-23: if the order changed after it was read, read it again so the status check runs on the current order.
+        while (true) {
+            Order order = getOrder(orderId);
+            if (order.status() != OrderStatus.PLACED) {
+                throw new IllegalStateException(
+                        "order " + orderId + " cannot be cancelled because its status is " + order.status());
+            }
 
-        LOG.info(() -> "Cancelling order " + orderId + " for customer " + order.customerId());
-        return orderRepository.save(order.cancel(reason, clock.instant()));
+            LOG.info(() -> "Cancelling order " + orderId + " for customer " + order.customerId());
+            Order cancelled = order.cancel(reason, clock.instant());
+            if (orderRepository.replace(order, cancelled)) {
+                return cancelled;
+            }
+        }
     }
 }
